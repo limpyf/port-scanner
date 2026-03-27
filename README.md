@@ -22,4 +22,4 @@ A fast and simple multi-threaded TCP port scanner written in Python.
 ```bash
 git clone https://github.com/limpuf/port-scanner.git
 cd port-scanner
-'''
+```
