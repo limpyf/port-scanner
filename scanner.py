@@ -1,0 +1,168 @@
+import socket
+import argparse
+from datetime import datetime
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from typing import List, Dict, Tuple
+
+
+class PortScanner:
+    def __init__(self, target: str, timeout: float = 1.0):
+        self.target = target
+        self.timeout = timeout
+        self.open_ports = []
+
+    def scan_port(self, port: int) -> Tuple[int, bool]:
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+                sock.settimeout(self.timeout)
+                result = sock.connect_ex((self.target, port))
+                return port, (result == 0)
+        except (socket.error, socket.timeout, OSError):
+            return port, False
+
+    def scan_range(self, start_port: int, end_port: int, threads: int = 100) -> List[int]:
+        self.open_ports = []
+        ports_list = range(start_port, end_port + 1)
+        return self._execute_scan(ports_list, threads)
+
+    def scan_specific_ports(self, ports: List[int], threads: int = 50) -> List[int]:
+        self.open_ports = []
+        return self._execute_scan(ports, threads)
+
+    def _execute_scan(self, ports, threads: int) -> List[int]:
+        total = len(ports)
+        print(f"Scanning {self.target} ({total} ports) with {threads} threads")
+        print('-' * 50)
+
+        start_time = datetime.now()
+        open_ports = []
+
+        with ThreadPoolExecutor(max_workers=threads) as executor:
+            futures = {executor.submit(self.scan_port, port): port for port in ports}
+            completed = 0
+
+            for future in as_completed(futures):
+                port, is_open = future.result()
+                if is_open:
+                    open_ports.append(port)
+                    print(f"Port {port} is open")
+
+                completed += 1
+                if completed % 50 == 0 or completed == total:
+                    print(f"Progress: {completed}/{total}")
+
+        end_time = datetime.now()
+        duration = end_time - start_time
+
+        self.open_ports = sorted(open_ports)
+
+        print('-' * 50)
+        print(f"Time taken: {duration}")
+        print(f"Open ports found: {len(self.open_ports)}")
+        return self.open_ports
+
+    def scan_common_ports(self) -> List[int]:
+        common_ports = [
+            21, 22, 23, 25, 53, 80, 110, 135, 139, 143, 443, 445,
+            993, 995, 1723, 3306, 3389, 5900, 8080, 8443
+        ]
+        print(f"Scanning {self.target} for common ports")
+        return self.scan_specific_ports(common_ports, threads=50)
+
+    def get_port_services(self) -> Dict[int, str]:
+        services = {
+            21: "FTP", 22: "SSH", 23: "Telnet", 25: "SMTP", 53: "DNS",
+            80: "HTTP", 110: "POP3", 143: "IMAP", 443: "HTTPS",
+            993: "IMAPS", 995: "POP3S", 3306: "MySQL", 3389: "RDP",
+            5432: "PostgreSQL", 5900: "VNC", 8080: "HTTP-Proxy", 8443: "HTTPS-Alt"
+        }
+        return {port: services.get(port, "Unknown") for port in self.open_ports}
+
+    def print_result(self):
+        if not self.open_ports:
+            print("\nNo open ports found.")
+            return
+
+        print("\n" + "=" * 50)
+        print("SCAN RESULTS")
+        print("=" * 50)
+        services = self.get_port_services()
+        for port in self.open_ports:
+            print(f"Port {port:<5d} | {services[port]:<15s} | OPEN")
+        print("=" * 50)
+
+
+def parse_port_argument(port_arg: str) -> Tuple[int, int]:
+    if "-" in port_arg:
+        start, end = map(int, port_arg.split("-"))
+        if start > end:
+            raise ValueError("Start port must be less than end port")
+        return start, end
+    else:
+        port = int(port_arg)
+        return port, port
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description="Multi-threaded Port Scanner",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="""
+Examples:
+  python scanner.py -t 127.0.0.1 --common
+  python scanner.py -t 192.168.1.1 --ports 1-1000
+  python scanner.py -t 10.0.0.5 --ports 80,443,8080
+        """
+    )
+    parser.add_argument("-t", "--target", required=True, help="Target IP or Hostname")
+    parser.add_argument("--ports", type=str, help="Ports (e.g., 80, 80-100, 1-1000)")
+    parser.add_argument("--common", action="store_true", help="Scan common ports only")
+    parser.add_argument("--threads", type=int, default=100, help="Number of threads")
+    parser.add_argument("--timeout", type=float, default=1.0, help="Socket timeout")
+    parser.add_argument("-o", "--output", help="Save results to file")
+
+    args = parser.parse_args()
+
+    if not args.common and not args.ports:
+        print("Error: You must specify either --common or --ports")
+        return 1
+
+    print("-" * 50)
+    print("⚠️  ETHICAL USE ONLY. SCAN ONLY TARGETS YOU OWN. ⚠️")
+    print("-" * 50)
+
+    scanner = PortScanner(args.target, timeout=args.timeout)
+
+    try:
+        if args.common:
+            scanner.scan_common_ports()
+        elif args.ports:
+            all_ports = []
+            for part in args.ports.split(","):
+                start, end = parse_port_argument(part.strip())
+                all_ports.extend(range(start, end + 1))
+
+            sccanner.scan_specific_ports(list(set(all_ports)), args.threads)
+
+        scanner.print_result()
+
+        if args.output and scanner.open_ports:
+            with open(args.output, "w") as f:
+                f.write(f"Target: {args.target}\n")
+                f.write(f"Date: {datetime.now()}\n")
+                f.write(f"Open Ports: {scanner.open_ports}\n")
+                for p, s in scanner.get_port_services().items():
+                    f.write(f"Port {p}: {s}\n")
+            print(f"Results saved to {args.output}")
+
+    except KeyboardInterrupt:
+        print("\n⚠️  Scan interrupted by user.")
+    except Exception as e:
+        print(f"\n❌ Error: {e}")
+        return 1
+
+    return 0
+
+
+if __name__ == "__main__":
+    exit(main())
