@@ -1,5 +1,6 @@
 # Python
 __pycache__/
+.pytest_cache/
 *.pyc
 *.pyo
 *.pyd
@@ -16,8 +17,6 @@ venv/
 .DS_Store
 Thumbs.db
 
-# Logs
+# Logs and scan results
 *.log
-
-# Output files
-*.txt
+results/
