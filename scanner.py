@@ -1,8 +1,9 @@
-import socket
 import argparse
+import socket
+import sys
 from datetime import datetime
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from typing import List, Dict, Tuple
+from typing import Dict, List
 
 MIN_PORT = 1
 MAX_PORT = 65535
@@ -33,17 +34,17 @@ def get_service_name(port: int) -> str:
 class PortScanner:
     def __init__(self, target: str, timeout: float = 1.0):
         self.target = target
+        self.ip = socket.gethostbyname(target)
         self.timeout = timeout
         self.open_ports = []
 
-    def scan_port(self, port: int) -> Tuple[int, bool]:
+    def scan_port(self, port: int) -> bool:
         try:
             with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
                 sock.settimeout(self.timeout)
-                result = sock.connect_ex((self.target, port))
-                return port, (result == 0)
-        except (socket.error, socket.timeout, OSError):
-            return port, False
+                return sock.connect_ex((self.ip, port)) == 0
+        except OSError:
+            return False
 
     def scan_range(self, start_port: int, end_port: int, threads: int = 100) -> List[int]:
         self.open_ports = []
@@ -56,7 +57,7 @@ class PortScanner:
 
     def _execute_scan(self, ports, threads: int) -> List[int]:
         total = len(ports)
-        print(f"Scanning {self.target} ({total} ports) with {threads} threads")
+        print(f"Scanning {self.target} ({self.ip}) - {total} ports, {threads} threads")
         print('-' * 50)
 
         start_time = datetime.now()
@@ -67,13 +68,13 @@ class PortScanner:
             completed = 0
 
             for future in as_completed(futures):
-                port, is_open = future.result()
-                if is_open:
+                port = futures[future]
+                if future.result():
                     open_ports.append(port)
                     print(f"Port {port} is open")
 
                 completed += 1
-                if completed % 50 == 0 or completed == total:
+                if completed % 500 == 0 or completed == total:
                     print(f"Progress: {completed}/{total}")
 
         end_time = datetime.now()
@@ -141,12 +142,12 @@ def main():
         epilog="""
 Examples:
   python scanner.py -t 127.0.0.1 --common
-  python scanner.py -t 192.168.1.1 --ports 1-1000
-  python scanner.py -t 10.0.0.5 --ports 80,443,8080
+  python scanner.py -t 192.168.1.1 -p 1-1000
+  python scanner.py -t 10.0.0.5 -p 80,443,8080
         """
     )
     parser.add_argument("-t", "--target", required=True, help="Target IP or Hostname")
-    parser.add_argument("--ports", type=str, help="Ports (e.g., 80, 80-100, 1-1000)")
+    parser.add_argument("-p", "--ports", type=str, help="Ports (e.g., 80, 80-100, 1-1000)")
     parser.add_argument("--common", action="store_true", help="Scan common ports only")
     parser.add_argument("--threads", type=int, default=100, help="Number of threads")
     parser.add_argument("--timeout", type=float, default=1.0, help="Socket timeout")
@@ -173,36 +174,40 @@ Examples:
             return 1
 
     print("-" * 50)
-    print("⚠️  ETHICAL USE ONLY. SCAN ONLY TARGETS YOU OWN. ⚠️")
+    print("ETHICAL USE ONLY. SCAN ONLY TARGETS YOU OWN OR MAY TEST.")
     print("-" * 50)
 
-    scanner = PortScanner(args.target, timeout=args.timeout)
+    try:
+        scanner = PortScanner(args.target, timeout=args.timeout)
+    except socket.gaierror:
+        print(f"Error: cannot resolve host '{args.target}'")
+        return 1
 
     try:
         if args.common:
             scanner.scan_common_ports(args.threads)
         else:
             scanner.scan_specific_ports(ports, args.threads)
-
         scanner.print_result()
+    except KeyboardInterrupt:
+        print("\nScan interrupted by user.")
+        return 130
 
-        if args.output:
+    if args.output:
+        try:
             with open(args.output, "w", encoding="utf-8") as f:
-                f.write(f"Target: {args.target}\n")
+                f.write(f"Target: {args.target} ({scanner.ip})\n")
                 f.write(f"Date: {datetime.now()}\n")
                 f.write(f"Open Ports: {scanner.open_ports}\n")
                 for p, s in scanner.get_port_services().items():
                     f.write(f"Port {p}: {s}\n")
-            print(f"Results saved to {args.output}")
-
-    except KeyboardInterrupt:
-        print("\n⚠️  Scan interrupted by user.")
-    except Exception as e:
-        print(f"\n❌ Error: {e}")
-        return 1
+        except OSError as e:
+            print(f"Error: cannot write '{args.output}': {e}")
+            return 1
+        print(f"Results saved to {args.output}")
 
     return 0
 
 
 if __name__ == "__main__":
-    exit(main())
+    sys.exit(main())

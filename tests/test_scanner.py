@@ -94,3 +94,14 @@ class TestMain:
         ])
         assert main() == 0
         assert f"Port {listening_port}" in out.read_text(encoding="utf-8")
+
+    def test_unresolvable_host(self, monkeypatch, capsys):
+        monkeypatch.setattr(sys, "argv", ["scanner.py", "-t", "no-such-host.invalid", "-p", "80"])
+        assert main() == 1
+        assert "cannot resolve host" in capsys.readouterr().out
+
+    def test_short_ports_flag(self, monkeypatch, listening_port):
+        monkeypatch.setattr(sys, "argv", [
+            "scanner.py", "-t", "127.0.0.1", "-p", str(listening_port), "--timeout", "0.5",
+        ])
+        assert main() == 0
