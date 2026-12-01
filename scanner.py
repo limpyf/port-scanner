@@ -4,6 +4,31 @@ from datetime import datetime
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import List, Dict, Tuple
 
+MIN_PORT = 1
+MAX_PORT = 65535
+
+COMMON_PORTS = [
+    21, 22, 23, 25, 53, 80, 110, 135, 139, 143, 443, 445,
+    993, 995, 1723, 3306, 3389, 5432, 5900, 8080, 8443,
+]
+
+SERVICES = {
+    21: "FTP", 22: "SSH", 23: "Telnet", 25: "SMTP", 53: "DNS",
+    80: "HTTP", 110: "POP3", 135: "MSRPC", 139: "NetBIOS", 143: "IMAP",
+    443: "HTTPS", 445: "SMB", 993: "IMAPS", 995: "POP3S", 1723: "PPTP",
+    3306: "MySQL", 3389: "RDP", 5432: "PostgreSQL", 5900: "VNC",
+    8080: "HTTP-Proxy", 8443: "HTTPS-Alt",
+}
+
+
+def get_service_name(port: int) -> str:
+    if port in SERVICES:
+        return SERVICES[port]
+    try:
+        return socket.getservbyport(port, "tcp").upper()
+    except OSError:
+        return "Unknown"
+
 
 class PortScanner:
     def __init__(self, target: str, timeout: float = 1.0):
@@ -22,7 +47,7 @@ class PortScanner:
 
     def scan_range(self, start_port: int, end_port: int, threads: int = 100) -> List[int]:
         self.open_ports = []
-        ports_list = range(start_port, end_port + 1)
+        ports_list = list(range(start_port, end_port + 1))
         return self._execute_scan(ports_list, threads)
 
     def scan_specific_ports(self, ports: List[int], threads: int = 50) -> List[int]:
@@ -61,22 +86,12 @@ class PortScanner:
         print(f"Open ports found: {len(self.open_ports)}")
         return self.open_ports
 
-    def scan_common_ports(self) -> List[int]:
-        common_ports = [
-            21, 22, 23, 25, 53, 80, 110, 135, 139, 143, 443, 445,
-            993, 995, 1723, 3306, 3389, 5900, 8080, 8443
-        ]
+    def scan_common_ports(self, threads: int = 50) -> List[int]:
         print(f"Scanning {self.target} for common ports")
-        return self.scan_specific_ports(common_ports, threads=50)
+        return self.scan_specific_ports(COMMON_PORTS, threads)
 
     def get_port_services(self) -> Dict[int, str]:
-        services = {
-            21: "FTP", 22: "SSH", 23: "Telnet", 25: "SMTP", 53: "DNS",
-            80: "HTTP", 110: "POP3", 143: "IMAP", 443: "HTTPS",
-            993: "IMAPS", 995: "POP3S", 3306: "MySQL", 3389: "RDP",
-            5432: "PostgreSQL", 5900: "VNC", 8080: "HTTP-Proxy", 8443: "HTTPS-Alt"
-        }
-        return {port: services.get(port, "Unknown") for port in self.open_ports}
+        return {port: get_service_name(port) for port in self.open_ports}
 
     def print_result(self):
         if not self.open_ports:
@@ -92,15 +107,31 @@ class PortScanner:
         print("=" * 50)
 
 
-def parse_port_argument(port_arg: str) -> Tuple[int, int]:
-    if "-" in port_arg:
-        start, end = map(int, port_arg.split("-"))
+def parse_ports(ports_arg: str) -> List[int]:
+    ports = set()
+    for part in ports_arg.split(","):
+        part = part.strip()
+        if not part:
+            continue
+        try:
+            if "-" in part:
+                start_txt, end_txt = part.split("-", 1)
+                start, end = int(start_txt), int(end_txt)
+            else:
+                start = end = int(part)
+        except ValueError:
+            raise ValueError(f"Invalid port value: '{part}'")
+
         if start > end:
-            raise ValueError("Start port must be less than end port")
-        return start, end
-    else:
-        port = int(port_arg)
-        return port, port
+            raise ValueError(f"Invalid range '{part}': start port is greater than end port")
+        if start < MIN_PORT or end > MAX_PORT:
+            raise ValueError(f"Ports must be between {MIN_PORT} and {MAX_PORT}: '{part}'")
+
+        ports.update(range(start, end + 1))
+
+    if not ports:
+        raise ValueError("No ports specified")
+    return sorted(ports)
 
 
 def main():
@@ -126,6 +157,20 @@ Examples:
     if not args.common and not args.ports:
         print("Error: You must specify either --common or --ports")
         return 1
+    if args.threads < 1:
+        print("Error: --threads must be at least 1")
+        return 1
+    if args.timeout <= 0:
+        print("Error: --timeout must be greater than 0")
+        return 1
+
+    ports = None
+    if not args.common:
+        try:
+            ports = parse_ports(args.ports)
+        except ValueError as e:
+            print(f"Error: {e}")
+            return 1
 
     print("-" * 50)
     print("⚠️  ETHICAL USE ONLY. SCAN ONLY TARGETS YOU OWN. ⚠️")
@@ -135,19 +180,14 @@ Examples:
 
     try:
         if args.common:
-            scanner.scan_common_ports()
-        elif args.ports:
-            all_ports = []
-            for part in args.ports.split(","):
-                start, end = parse_port_argument(part.strip())
-                all_ports.extend(range(start, end + 1))
-
-            sccanner.scan_specific_ports(list(set(all_ports)), args.threads)
+            scanner.scan_common_ports(args.threads)
+        else:
+            scanner.scan_specific_ports(ports, args.threads)
 
         scanner.print_result()
 
-        if args.output and scanner.open_ports:
-            with open(args.output, "w") as f:
+        if args.output:
+            with open(args.output, "w", encoding="utf-8") as f:
                 f.write(f"Target: {args.target}\n")
                 f.write(f"Date: {datetime.now()}\n")
                 f.write(f"Open Ports: {scanner.open_ports}\n")
