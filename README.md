@@ -1,6 +1,10 @@
 # Multi-threaded Port Scanner
 
 A simple multi-threaded TCP connect port scanner written in Python.
+
+> **For educational and ethical use only.** Scan only hosts you own or have written permission to test.
+> For practice, use [scanme.nmap.org](http://scanme.nmap.org/), a host the Nmap project provides for this purpose.
+
 ## Features
 
 - Multi-threaded scanning (`ThreadPoolExecutor`)
@@ -57,12 +61,15 @@ python scanner.py -t scanme.nmap.org -p 22,80,443 -o result.txt
 ### Example output
 
 ```text
+--------------------------------------------------
+ETHICAL USE ONLY. SCAN ONLY TARGETS YOU OWN OR MAY TEST.
+--------------------------------------------------
 Scanning 127.0.0.1 (127.0.0.1) - 12 ports, 100 threads
 --------------------------------------------------
 Port 8765 is open
 Progress: 12/12
 --------------------------------------------------
-Time taken: 0:00:00.003112
+Time taken: 0:00:01.013377
 Open ports found: 1
 
 ==================================================
@@ -91,3 +98,7 @@ A connect scan leaves clear traces:
 - TCP only (no UDP scanning)
 - IPv4 only
 - Service names come from a static port list; the scanner does not grab banners
+
+## License
+
+MIT, see [LICENSE](LICENSE).
